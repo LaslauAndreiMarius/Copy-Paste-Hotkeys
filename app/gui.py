@@ -1,0 +1,118 @@
+import threading
+import tkinter as tk
+from tkinter import ttk
+
+from app.selector import RegionSelector
+from app.capture import grab_region
+from app.ocr import image_to_text
+from app import clipboard
+
+
+class MainWindow:
+    def __init__(self):
+        self.root = tk.Tk()
+        self.root.title("CopyPaste Hotkeys")
+        self.root.geometry("420x300")
+        self.root.attributes("-topmost", True)  # stay above the browser by default
+
+        self._build_buttons()
+        self._build_text_box()
+        self._build_bottom_bar()
+
+    # ---------- building the window ----------
+
+    def _build_buttons(self):
+        bar = ttk.Frame(self.root, padding=6)
+        bar.pack(fill="x")
+        ttk.Button(bar, text="📷 Capture", command=self.on_capture).pack(side="left", padx=3)
+        ttk.Button(bar, text="📋 Copy", command=self.on_copy).pack(side="left", padx=3)
+        ttk.Button(bar, text="⌨ Type it", command=self.on_type).pack(side="left", padx=3)
+
+    def _build_text_box(self):
+        # This box holds the captured text, and you can also type or paste your own here
+        self.text_box = tk.Text(self.root, wrap="word", height=8, font=("Segoe UI", 10))
+        self.text_box.pack(fill="both", expand=True, padx=6)
+
+    def _build_bottom_bar(self):
+        bar = ttk.Frame(self.root, padding=6)
+        bar.pack(fill="x")
+
+        # How many seconds you get to click into the target box before typing starts
+        ttk.Label(bar, text="Countdown:").pack(side="left")
+        self.countdown = tk.IntVar(value=3)
+        ttk.Spinbox(bar, from_=1, to=10, width=3, textvariable=self.countdown).pack(side="left")
+        ttk.Label(bar, text="s").pack(side="left")
+
+        self.on_top = tk.BooleanVar(value=True)
+        ttk.Checkbutton(bar, text="Always on top", variable=self.on_top,
+                        command=lambda: self.root.attributes("-topmost", self.on_top.get())
+                        ).pack(side="left", padx=10)
+
+        # A little line at the bottom that tells the user what's going on
+        self.status = ttk.Label(self.root, text="Ready.", padding=(6, 0, 6, 6))
+        self.status.pack(fill="x")
+
+    # ---------- small helpers ----------
+
+    def get_text(self):
+        # "1.0" = line 1, char 0. "end-1c" = the end, minus the newline tkinter always adds
+        return self.text_box.get("1.0", "end-1c")
+
+    def set_text(self, text):
+        self.text_box.delete("1.0", "end")
+        self.text_box.insert("1.0", text)
+
+    def set_status(self, msg):
+        self.status.config(text=msg)
+
+    # ---------- what the buttons do ----------
+
+    def on_capture(self):
+        # Hide our window, otherwise it would end up in the screenshot
+        self.root.withdraw()
+        # Give Windows a moment to actually hide it before the overlay appears
+        self.root.after(200, self._do_capture)
+
+    def _do_capture(self):
+        region = RegionSelector(self.root).select()
+        self.root.update()  # make sure the overlay is really gone from the screen
+
+        if region:
+            text = image_to_text(grab_region(region))
+            if text:
+                self.set_text(text)
+                clipboard.copy(text)
+                self.set_status(f"Captured {len(text)} characters and copied them.")
+            else:
+                self.set_status("Couldn't find any text there. Try a bigger area?")
+        else:
+            self.set_status("Capture cancelled.")
+
+        self.root.deiconify()  # bring our window back
+
+    def on_copy(self):
+        clipboard.copy(self.get_text())
+        self.set_status("Copied to clipboard.")
+
+    def on_type(self):
+        text = self.get_text()
+        if not text:
+            self.set_status("Nothing to type. Capture something or write in the box.")
+            return
+        # Clicking our button put the focus on OUR window, so we count down
+        # to give you time to click into the place you want to type
+        self._countdown(self.countdown.get(), text)
+
+    def _countdown(self, seconds, text):
+        if seconds > 0:
+            self.set_status(f"Click where you want to type... {seconds}")
+            # Call ourselves again in 1 second, without freezing the window
+            self.root.after(1000, self._countdown, seconds - 1, text)
+        else:
+            self.set_status("Typing...")
+            # Typing takes a while. Running it in a separate thread keeps the window responsive.
+            threading.Thread(target=clipboard.type_text, args=(text,), daemon=True).start()
+            self.set_status("Done!")
+
+    def run(self):
+        self.root.mainloop()
