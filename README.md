@@ -54,6 +54,12 @@ app/
 └── history.py     saved history
 ```
 
+
+## Third-party software
+
+The `tesseract/` folder contains a bundled copy of [Tesseract OCR](https://github.com/tesseract-ocr/tesseract), licensed under the Apache License 2.0. Its license file is included in that folder.
+
+
 ## Built with
 
 Python, tkinter, mss, Pillow, pytesseract, pyperclip, pynput, PyInstaller
