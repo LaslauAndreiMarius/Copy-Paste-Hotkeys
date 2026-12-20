@@ -7,7 +7,7 @@ from app.selector import RegionSelector
 from app.capture import grab_region
 from app.ocr import image_to_text
 from app import clipboard
-
+from app.hotkeys import HotkeyManager
 
 class MainWindow:
     def __init__(self):
@@ -23,6 +23,17 @@ class MainWindow:
         self._build_bottom_bar()
         self._build_history_panel()
         self.refresh_history()
+
+        self.hotkeys = HotkeyManager(
+            self.root,{
+            "<ctrl>+<alt>+c": self.on_capture,   # screenshot + OCR + copy
+            "<ctrl>+<alt>+v": self.on_type,      # type out the text box
+        })
+        self.hotkeys.start()
+
+        # When the window's X is clicked, clean up first
+        self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+
 
     # ---------- building the window ----------
 
@@ -54,7 +65,7 @@ class MainWindow:
                         ).pack(side="left", padx=10)
 
         # A little line at the bottom that tells the user what's going on
-        self.status = ttk.Label(self.root, text="Ready.", padding=(6, 0, 6, 6))
+        self.status = ttk.Label(self.root, text="Ready. Ctrl+Alt+C capture, Ctrl+Alt+V type", padding=(6, 0, 6, 6))
         self.status.pack(fill="x")
 
     def _build_history_panel(self):
@@ -164,6 +175,10 @@ class MainWindow:
         self.history.clear()
         self.refresh_history()
         self.set_status("History cleared.")
+
+    def on_close(self):
+        self.hotkeys.stop()  # stop listening for keys
+        self.root.destroy()   # then actually close the window
 
 
 
