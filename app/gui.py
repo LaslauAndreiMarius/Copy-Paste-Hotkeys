@@ -1,6 +1,7 @@
 import threading
 import tkinter as tk
 from tkinter import ttk
+from app.history import History
 
 from app.selector import RegionSelector
 from app.capture import grab_region
@@ -12,12 +13,16 @@ class MainWindow:
     def __init__(self):
         self.root = tk.Tk()
         self.root.title("CopyPaste Hotkeys")
-        self.root.geometry("420x300")
-        self.root.attributes("-topmost", True)  # stay above the browser by default
+        self.root.geometry("420x480")  # taller, to fit the history list
+        self.root.attributes("-topmost", True)
+
+        self.history = History()
 
         self._build_buttons()
         self._build_text_box()
         self._build_bottom_bar()
+        self._build_history_panel()
+        self.refresh_history()
 
     # ---------- building the window ----------
 
@@ -52,6 +57,24 @@ class MainWindow:
         self.status = ttk.Label(self.root, text="Ready.", padding=(6, 0, 6, 6))
         self.status.pack(fill="x")
 
+    def _build_history_panel(self):
+        frame = ttk.LabelFrame(self.root, text="History (double-click to reuse)", padding=4)
+        frame.pack(fill="both", expand=True, padx=6, pady=(0, 6))
+
+        # A Listbox is a simple scrollable list of text lines
+        self.history_list = tk.Listbox(frame, height=8, font=("Segoe UI", 9))
+        scroll = ttk.Scrollbar(frame, command=self.history_list.yview)
+        self.history_list.config(yscrollcommand=scroll.set)
+
+        self.history_list.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="right", fill="y")
+
+        # Double-click an entry to load it back into the text box
+        self.history_list.bind("<Double-Button-1>", self.on_history_pick)
+
+        ttk.Button(self.root, text="🗑 Clear history", command=self.on_clear_history).pack(pady=(0, 6))
+
+
     # ---------- small helpers ----------
 
     def get_text(self):
@@ -82,6 +105,8 @@ class MainWindow:
             if text:
                 self.set_text(text)
                 clipboard.copy(text)
+                self.history.add("copied", text)
+                self.refresh_history()
                 self.set_status(f"Captured {len(text)} characters and copied them.")
             else:
                 self.set_status("Couldn't find any text there. Try a bigger area?")
@@ -92,6 +117,8 @@ class MainWindow:
 
     def on_copy(self):
         clipboard.copy(self.get_text())
+        self.history.add("copied", self.get_text())
+        self.refresh_history()
         self.set_status("Copied to clipboard.")
 
     def on_type(self):
@@ -111,8 +138,34 @@ class MainWindow:
         else:
             self.set_status("Typing...")
             # Typing takes a while. Running it in a separate thread keeps the window responsive.
+            self.history.add("typed", text)
+            self.refresh_history()
             threading.Thread(target=clipboard.type_text, args=(text,), daemon=True).start()
             self.set_status("Done!")
+
+    def refresh_history(self):
+        """Redraw the list so it matches what's saved."""
+        self.history_list.delete(0, "end")
+        for item in self.history.items:
+            icon = "📋" if item["kind"] == "copied" else "⌨"
+            # Show just the first line, cut short, so the list stays tidy
+            preview = item["text"].splitlines()[0][:45]
+            self.history_list.insert("end", f'{item["time"]}  {icon}  {preview}')
+
+    def on_history_pick(self, event):
+        selection = self.history_list.curselection()  # which row was clicked
+        if not selection:
+            return
+        item = self.history.items[selection[0]]
+        self.set_text(item["text"])
+        self.set_status("Loaded from history. Copy it or type it again.")
+
+    def on_clear_history(self):
+        self.history.clear()
+        self.refresh_history()
+        self.set_status("History cleared.")
+
+
 
     def run(self):
         self.root.mainloop()
