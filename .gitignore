@@ -1,0 +1,11 @@
+# Python virtual environment
+venv/
+
+# PyInstaller output
+build/
+dist/
+*.spec
+
+# Python cache files
+__pycache__/
+*.pyc
